@@ -11,6 +11,9 @@ FREQUENCY_TYPES = ('days', 'weeks', 'months', 'years')
 
 _DAYS_PER_UNIT = {'days': 1, 'weeks': 7, 'months': 30, 'years': 365}
 
+# Retenção dos dados de posição (vehicle_data): 30 dias
+VEHICLE_DATA_TTL_SECONDS = 60 * 60 * 24 * 30  # 2592000
+
 def period_days_for_frequency(frequency: int, frequency_type: str) -> int:
     """Duração aproximada (em dias) de um período de cobrança."""
     frequency = frequency or 1
@@ -142,7 +145,12 @@ class User(BaseDocument):
     password_changed = BooleanField(default=False)  # Indica se o usuário já trocou a senha inicial
     must_change_password = BooleanField(default=False)  # Força troca de senha no próximo login
     permissions = ListField(ReferenceField(Permission))
-    meta = {'collection': 'users'}
+    meta = {
+        'collection': 'users',
+        'indexes': [
+            {'fields': ['company_id']},
+        ]
+    }
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -191,25 +199,51 @@ class Vehicle(BaseDocument):
     bateriavoltagem = FloatField()  # Voltagem atual da bateria
     bateriabaixa = BooleanField(default=False)  # True se bateria estiver baixa
     ultimoalertabateria = DateTimeField()  # Timestamp do último alerta
-    tsusermanu = DateTimeField()  # Timestamp de atualização do usuário/sistema
-    longitude = StringField(max_length=50)  # Última longitude conhecida
-    latitude = StringField(max_length=50)  # Última latitude conhecida
-    altitude = StringField(max_length=50)  # Última altitude conhecida
+    tsusermanu = DateTimeField()  # Timestamp da última atualização de posição (atualizado a cada posição)
+    longitude = FloatField()  # Última longitude conhecida
+    latitude = FloatField()  # Última latitude conhecida
+    altitude = FloatField()  # Última altitude conhecida
     status = StringField(choices=['active', 'inactive'], default='active')
     visible = BooleanField(default=True)  # Campo para exclusão 
     numberSendMessageWhatsApp = StringField(max_length=20)  # Número para enviar a mensagem via WhatsApp
     curso = IntField()  # Curso do veículo (direção)
     velocidade = FloatField()  # Velocidade do veículo
 
+    # Índices alinhados com o banco de produção.
+    # auto_create_index=False: o mongoengine NÃO cria/remove índices sozinho,
+    # então qualquer mudança aqui precisa ser aplicada manualmente no mongosh.
+    # - idx_v_ts (tsusermanu) foi removido: 0 acessos e era reescrito a cada posição.
+    # - idx_v_placa é índice comum no banco (não unique); mantido igual ao banco.
     meta = {
         'collection': 'vehicles',
         'auto_create_index': False,
         'indexes': [
             {'fields': ['IMEI'], 'unique': True, 'name': 'idx_v_imei'},
-            {'fields': ['dsplaca'], 'unique': True, 'name': 'idx_v_placa', 'sparse': True},
+            {'fields': ['dsplaca'], 'name': 'idx_v_placa'},
             {'fields': ['company_id', 'visible'], 'name': 'idx_v_company_visible'},
         ]
     }
+
+    @classmethod
+    def update_position(cls, imei, latitude, longitude, altitude=None,
+                        velocidade=None, curso=None, ignicao=None):
+        """Atualiza a posição direto no banco, sem carregar o documento nem
+        passar pelo save() (evita 1 leitura por posição e o updated_at).
+        Retorna 1 se encontrou o veículo, 0 caso contrário."""
+        updates = {
+            'set__latitude': float(latitude),
+            'set__longitude': float(longitude),
+            'set__tsusermanu': datetime.utcnow(),
+        }
+        if altitude is not None:
+            updates['set__altitude'] = float(altitude)
+        if velocidade is not None:
+            updates['set__velocidade'] = velocidade
+        if curso is not None:
+            updates['set__curso'] = curso
+        if ignicao is not None:
+            updates['set__ignicao'] = ignicao
+        return cls.objects(IMEI=imei).update_one(**updates)
     
     def to_dict(self):
         """Convert to dictionary for API responses"""
@@ -233,7 +267,7 @@ class Vehicle(BaseDocument):
             'bateriavoltagem': self.bateriavoltagem,
             'bateriabaixa': self.bateriabaixa,
             'ultimoalertabateria': self.ultimoalertabateria.isoformat() if self.ultimoalertabateria else None,
-             'tsusermanu': self.tsusermanu.isoformat() if hasattr(self, 'tsusermanu') and self.tsusermanu else None,
+            'tsusermanu': self.tsusermanu.isoformat() if hasattr(self, 'tsusermanu') and self.tsusermanu else None,
             'longitude': self.longitude,
             'latitude': self.latitude,
             'altitude': self.altitude,
@@ -244,14 +278,23 @@ class Vehicle(BaseDocument):
         return base_dict
     
 class VehicleLocation(EmbeddedDocument):
-    longitude = StringField(max_length=20)
-    latitude = StringField(max_length=20)
-    altitude = StringField(max_length=20)
+    longitude = FloatField()
+    latitude = FloatField()
+    altitude = FloatField()
     speed = FloatField()
     course = FloatField()
 
 class VehicleData(Document):
-    """Vehicle tracking data model - apenas dados de localização"""
+    """Vehicle tracking data model - apenas dados de localização.
+    Retenção de 30 dias via índice TTL em 'timestamp'.
+
+    IMPORTANTE: 'timestamp' precisa ser sempre datetime (UTC), nunca string,
+    senão o documento não expira.
+
+    Como auto_create_index=False, o índice TTL precisa ser criado no mongosh:
+      db.vehicle_data.createIndex({ timestamp: 1 },
+          { expireAfterSeconds: 2592000, name: "idx_vd_ttl" })
+    """
 
     imei = StringField(required=True, max_length=50)
     timestamp = DateTimeField()
@@ -262,6 +305,8 @@ class VehicleData(Document):
         'auto_create_index': False,
         'indexes': [
             {'fields': ['imei', '-timestamp'], 'name': 'idx_vd_imei_ts'},
+            {'fields': ['timestamp'], 'name': 'idx_vd_ttl',
+             'expireAfterSeconds': VEHICLE_DATA_TTL_SECONDS},
         ]
     }
 
@@ -330,6 +375,7 @@ class Customer(BaseDocument):
             {'fields': ['email'], 'unique': True},
             {'fields': ['document'], 'unique': True},
             {'fields': ['phone'], 'unique': True},
+            {'fields': ['company_id']},
         ],
         'strict': False  # Allow extra fields in DB from old schema versions
     }
@@ -853,7 +899,10 @@ def reverse_geocode(lat, lon, max_distance_m=200):
     result['endereco_completo'] = _montar_endereco_completo(result)
     return result
     
-class Document(Document):
+class CustomerDocument(Document):
+    """Documentos do cliente. Renomeada de 'Document' para não sobrescrever
+    a classe base Document do mongoengine. A coleção continua 'documents'.
+    Lembre de trocar os usos de Document.objects(...) / imports no resto do projeto."""
     url = StringField(required=True)
     customer_id = ReferenceField('Customer', required=True)
     status = StringField(required=True, choices=['active', 'inactive'], default='active')
@@ -884,4 +933,3 @@ class Document(Document):
             'signature': self.signature,
             'signature_date': self.signature_date.isoformat() if self.signature_date else None
         }
-

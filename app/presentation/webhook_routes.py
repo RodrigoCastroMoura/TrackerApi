@@ -138,6 +138,17 @@ class StripeWebhook(Resource):
                 info = StripeService.get_subscription(str(stripe_sub_id)) if stripe_sub_id else None
                 period_end = _epoch_to_dt(info.get('current_period_end')) if info else None
                 next_payment_date = period_end or (now + timedelta(days=period_days))
+                invoice_id = str(obj.get('id')) or subscription.provider_customer_id
+
+                subscription.payment_history.append(SubscriptionPayment(
+                    provider_payment_id=invoice_id,
+                    amount= 0,
+                    currency=(obj.get('currency') or 'BRL').upper(),
+                    status='approved',
+                    paid_at=now,
+                    period_start=now,
+                    period_end=next_payment_date,
+                ))
 
                 subscription.status = 'active'
                 subscription.provider_status = 'succeeded'

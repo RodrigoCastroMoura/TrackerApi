@@ -8,6 +8,7 @@ import logging
 from bson import ObjectId
 import hmac
 from config import Config
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -136,8 +137,7 @@ class StripeWebhook(Resource):
                 subscription.provider_customer_id = obj.get('customer') or subscription.provider_customer_id
 
                 info = StripeService.get_subscription(str(stripe_sub_id)) if stripe_sub_id else None
-                period_end = _epoch_to_dt(info.get('current_period_end')) if info else None
-                next_payment_date = period_end or (now + timedelta(days=period_days))
+                next_payment_date =  (now + timedelta(days=period_days))
                 invoice_id = str(obj.get('id')) or subscription.provider_customer_id
 
                 subscription.payment_history.append(SubscriptionPayment(
@@ -154,7 +154,6 @@ class StripeWebhook(Resource):
                 subscription.provider_status = 'succeeded'
                 if not subscription.current_period_start:
                     subscription.current_period_start = now
-                subscription.current_period_end = next_payment_date
                 subscription.grace_period_end = next_payment_date + timedelta(days=Config.STRIPE_DAYS_TO_EXPIRE)
                 subscription.access_blocked = False
                 subscription.failure_message = None
@@ -175,17 +174,12 @@ class StripeWebhook(Resource):
                 subscription.provider_customer_id = obj.get('customer') or subscription.provider_customer_id
 
                 if sub_status in ('active', 'trialing'):
-                    # na API 2025-10 o current_period_end saiu da subscription e
-                    # passou a ficar em cada item (items.data[].current_period_end).
                     sub_items = ((obj.get('items') or {}).get('data') or [])
-                    item_period_end = sub_items[0].get('current_period_end') if sub_items else None
-                    period_end = _epoch_to_dt(obj.get('current_period_end') or item_period_end)
-                    next_payment_date = period_end or (now + timedelta(days=period_days))
+                    next_payment_date =  (now + timedelta(days=period_days))
                     subscription.status = 'active'
                     subscription.provider_status = 'succeeded'
                     if not subscription.current_period_start:
                         subscription.current_period_start = now
-                    subscription.current_period_end = next_payment_date
                     subscription.grace_period_end = next_payment_date + timedelta(
                         days=Config.STRIPE_DAYS_TO_EXPIRE
                     )
@@ -235,7 +229,6 @@ class StripeWebhook(Resource):
                 grace_period_end = next_payment_date + timedelta(days=Config.STRIPE_DAYS_TO_EXPIRE)
 
                 subscription.status = 'active'
-                subscription.current_period_end = next_payment_date
                 subscription.grace_period_end = grace_period_end
                 subscription.provider_status = 'succeeded'
                 subscription.failure_message = None
@@ -383,6 +376,28 @@ def _apple_register_payment(subscription, tx, now, period_end, status='approved'
         kwargs['period_end'] = period_end
     subscription.payment_history.append(SubscriptionPayment(**kwargs))
 
+def obter_ultimo_paid_at(subscription: Any) -> Optional[datetime]:
+    if not subscription:
+        return None
+
+    historico = (
+        subscription.get("payment_history")
+        if isinstance(subscription, dict)
+        else getattr(subscription, "payment_history", None)
+    )
+
+    if not historico:
+        return None
+
+    datas_validas = [
+        item.get("paid_at") if isinstance(item, dict) else getattr(item, "paid_at", None)
+        for item in historico
+        if item
+    ]
+    datas_validas = [data for data in datas_validas if data is not None]
+
+    return max(datas_validas) if datas_validas else None
+
 
 @api.route('/apple')
 class AppleWebhook(Resource):
@@ -479,8 +494,6 @@ class AppleWebhook(Resource):
                             billing_cycle=billing_cycle,
                             frequency=frequency,
                             currency='BRL',
-                            current_period_start=now,
-                            current_period_end=next_payment_date,
                             grace_period_end=next_payment_date + timedelta(days=grace_days),
                             access_blocked=False,
                             failure_message=None,
@@ -509,9 +522,6 @@ class AppleWebhook(Resource):
 
                     subscription.status = 'active'
                     subscription.provider_status = 'succeeded'
-                    if not subscription.current_period_start:
-                        subscription.current_period_start = now
-                    subscription.current_period_end = next_payment_date
                     subscription.grace_period_end = next_payment_date + timedelta(days=grace_days)
                     subscription.access_blocked = False
                     subscription.failure_message = None
@@ -539,7 +549,7 @@ class AppleWebhook(Resource):
 
                 if kind == 'DID_RENEW':
                     # Notificações podem chegar fora de ordem: nunca encurta um período já gravado.
-                    current_end = _as_utc(subscription.current_period_end)
+                    current_end = _as_utc(obter_ultimo_paid_at(subscription))
                     if current_end and next_payment_date < current_end:
                         logger.info(f"Apple DID_RENEW antigo ignorado para subscription {subscription.id}")
                         return {'message': 'Webhook processado com sucesso'}, 200
@@ -683,10 +693,7 @@ class PagarmeWebhook(Resource):
                     subscription.provider_customer_id = (data.get('customer') or {}).get('id') or subscription.provider_customer_id
                     subscription.status = 'active'
                     subscription.provider_status = 'succeeded'
-                    if not subscription.current_period_start:
-                        subscription.current_period_start = now
-                    subscription.current_period_end = now + timedelta(days=period_days)
-                    subscription.grace_period_end = subscription.current_period_end + timedelta(
+                    subscription.grace_period_end = now + timedelta(
                         days=Config.PAGARME_DAYS_TO_EXPIRE
                     )
                     subscription.access_blocked = False
@@ -724,7 +731,6 @@ class PagarmeWebhook(Resource):
                 grace_period_end = next_payment_date + timedelta(days=Config.PAGARME_DAYS_TO_EXPIRE)
 
                 subscription.status = 'active'
-                subscription.current_period_end = next_payment_date
                 subscription.grace_period_end = grace_period_end
                 subscription.provider_status = 'succeeded'
                 subscription.failure_message = None

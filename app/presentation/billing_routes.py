@@ -43,6 +43,16 @@ def _amount(payment):
         return 0.0
 
 
+def _reference_date(sub):
+    """
+    Data que define a partir de que mês a assinatura existe na conferência: o menor `paid_at`
+    do payment_history. Sem payment_history, ou sem nenhum `paid_at`, usa o `created_at`.
+    """
+    dates = [_ts(p.get('paid_at')) for p in (sub.get('payment_history') or [])]
+    dates = [d for d in dates if d is not None]
+    return min(dates) if dates else _ts(sub.get('created_at'))
+
+
 def _offset(frequency, cycle, n=1):
     """Duração de n períodos de cobrança (meses de calendário ou dias)."""
     amount = (frequency or 1) * n
@@ -71,13 +81,18 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
 
     Aguardando 1º pagamento: o payment_history tem exatamente 1 registro e o amount dele é 0 ou
     ausente. Não depende do status da assinatura nem do status do pagamento. A espera dura 1 mês
-    a partir da criação da assinatura: depois disso, sem novo pagamento, vira débito.
+    a partir do paid_at desse registro (ou do created_at, se não houver paid_at): depois disso,
+    sem novo pagamento, vira débito.
+
+    Datas: sempre o paid_at do payment_history. O created_at só entra quando não existe
+    payment_history ou o paid_at é None.
     """
     freq = sub.get('frequency') or 1
     cycle = sub.get('billing_cycle') or 'months'
     amount = float(sub.get('amount') or 0)
     period = _offset(freq, cycle, 1)
     created = _ts(sub.get('created_at'))
+    reference = _reference_date(sub)
 
     # Pagamentos aprovados até o fim do período consultado: (pago em, valor, início, fim).
     # O valor é o `amount` do próprio pagamento: ausente ou 0 conta como 0 (nunca usa o amount da assinatura).
@@ -85,7 +100,7 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
     for p in (sub.get('payment_history') or []):
         if p.get('status') != 'approved':
             continue
-        paid_at = _ts(p.get('paid_at'))
+        paid_at = _ts(p.get('paid_at')) or created      # sem paid_at -> created_at
         if paid_at is None or paid_at > as_of:
             continue
         payments.append((
@@ -113,7 +128,7 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
     if never_paid:
         period_start = period_end = None
         covered_until = (_ts(sub.get('payment_deadline'))
-                         or ((created or as_of) + pd.Timedelta(days=FIRST_CHARGE_GRACE_DAYS)))
+                         or ((reference or as_of) + pd.Timedelta(days=FIRST_CHARGE_GRACE_DAYS)))
     else:
         latest = max(payments, key=lambda p: p[3])      # pagamento que cobre o período mais longe
         period_start, period_end = latest[2], latest[3]
@@ -125,7 +140,7 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
     if is_canceled:
         situacao, months = 'cancelado', 0
     elif awaiting_first:
-        wait_from = created or _ts(history_then[0].get('paid_at'))
+        wait_from = reference        # paid_at do registro; sem paid_at, created_at
         if wait_from is None:
             situacao, months = 'pendente', 0
         else:
@@ -223,8 +238,8 @@ def _load_df(current_user, cancel_after, month_start, month_end, is_current):
               'canceled_at', 'access_blocked', 'payment_history']
     subs = list(Subscription._get_collection().find(_base_query(current_user), {f: 1 for f in fields}))
 
-    # Assinaturas criadas depois do mês consultado ainda não existiam
-    subs = [s for s in subs if not (_ts(s.get('created_at')) and _ts(s.get('created_at')) > as_of)]
+    # Só aparece a partir do mês do 1º pagamento (paid_at). Sem histórico ou sem paid_at, vale o created_at
+    subs = [s for s in subs if (_reference_date(s) or as_of) <= as_of]
 
     customer_ids = list({s['customer_id'] for s in subs if s.get('customer_id')})
     customers = {

@@ -140,15 +140,7 @@ class StripeWebhook(Resource):
                 next_payment_date =  (now + timedelta(days=period_days))
                 invoice_id = str(obj.get('id')) or subscription.provider_customer_id
 
-                subscription.payment_history.append(SubscriptionPayment(
-                    provider_payment_id=invoice_id,
-                    amount= 0,
-                    currency=(obj.get('currency') or 'BRL').upper(),
-                    status='approved',
-                    paid_at=now,
-                    period_start=now,
-                    period_end=next_payment_date,
-                ))
+                
 
                 subscription.status = 'active'
                 subscription.provider_status = 'succeeded'
@@ -158,7 +150,7 @@ class StripeWebhook(Resource):
                 subscription.access_blocked = False
                 subscription.failure_message = None
                 subscription.canceled_at = None
-                subscription.payment_mrthod = 'SRIPE'
+               
                 customer.require_payment_method = False
                 customer.can_change_plan = False
                 subscription.save()

@@ -158,7 +158,7 @@ class StripeWebhook(Resource):
                 subscription.access_blocked = False
                 subscription.failure_message = None
                 subscription.canceled_at = None
-                subscription.payment_mrthod='SRIPE'
+                subscription.payment_mrthod = 'SRIPE'
                 customer.require_payment_method = False
                 customer.can_change_plan = False
                 subscription.save()

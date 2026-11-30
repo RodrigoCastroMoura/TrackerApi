@@ -373,7 +373,6 @@ def require_valid_subscription(f):
             return {
                 'message': 'Assinatura expirada. Realize o pagamento para continuar.',
                 'error': 'subscription_expired',
-                'expired_at': active_subscription.current_period_end.isoformat(),
                 'grace_period_end': grace_end.isoformat() if grace_end else None
             }, 402
         

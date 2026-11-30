@@ -157,6 +157,8 @@ class SubscriptionResource(Resource):
                 active_subscription.cancel_at_period_end = False
                 active_subscription.canceled_at = None
                 active_subscription.updated_by = None
+                active_subscription.updated_by = None
+                active_subscription.payment_mrthod ='SRIPE'
 
                 try:
                     active_subscription.save()
@@ -193,7 +195,7 @@ class SubscriptionResource(Resource):
                     payment_url=session['url'],
                     created_by=None,
                     updated_by=None,
-                    payment_mrthod='SRIPE'
+                    payment_mrthod='SRIPE',
                 )
                 subscription.save()
             except Exception as db_error:
@@ -684,15 +686,11 @@ class SubscriptionStatement(Resource):
             days_overdue = 0
             days_until_block = None
 
-            if subscription.current_period_end and now > subscription.current_period_end:
+            if now > subscription.grace_period_end:
+                days_until_block = 0
                 is_overdue = True
-                days_overdue = (now - subscription.current_period_end).days
-
-                if subscription.grace_period_end:
-                    if now > subscription.grace_period_end:
-                        days_until_block = 0
-                    else:
-                        days_until_block = (subscription.grace_period_end - now).days
+            else:
+                days_until_block = (subscription.grace_period_end - now).days
 
             payment_history = sorted(
                 [p.to_dict() for p in (subscription.payment_history or [])],
@@ -705,7 +703,7 @@ class SubscriptionStatement(Resource):
                     'plan_amount': subscription.amount,
                     'plan_name': subscription.plan_name,
                     'status': subscription.status,
-                    'next_payment_date': subscription.current_period_end.isoformat() if subscription.current_period_end else None,
+                    'next_payment_date':  subscription.grace_period_end.isoformat() if subscription.grace_period_end else None,
                     'grace_period_end': subscription.grace_period_end.isoformat() if subscription.grace_period_end else None,
                     'is_overdue': is_overdue,
                     'days_overdue': days_overdue,

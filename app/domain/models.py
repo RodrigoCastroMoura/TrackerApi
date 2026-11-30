@@ -598,8 +598,7 @@ class Subscription(BaseDocument):
         choices=['active', 'canceled', 'past_due', 'unpaid', 'incomplete', 'pending', 'paused', 'pendingPayment'],
         default='incomplete'
     )
-    current_period_start = DateTimeField()
-    current_period_end = DateTimeField()
+    
     grace_period_end = DateTimeField()  # Prazo de pagamento (15 dias após vencimento)
     cancel_at_period_end = BooleanField(default=False)
     canceled_at = DateTimeField()
@@ -644,8 +643,6 @@ class Subscription(BaseDocument):
             'billing_cycle': self.billing_cycle,
             'frequency': self.frequency,
             'status': self.status,
-            'current_period_start': self.current_period_start.isoformat() if self.current_period_start else None,
-            'current_period_end': self.current_period_end.isoformat() if self.current_period_end else None,
             'grace_period_end': self.grace_period_end.isoformat() if self.grace_period_end else None,
             'payment_deadline': self.payment_deadline.isoformat() if self.payment_deadline else None,
             'access_blocked': self.access_blocked,

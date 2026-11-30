@@ -219,7 +219,7 @@ class Vehicle(BaseDocument):
         'auto_create_index': False,
         'indexes': [
             {'fields': ['IMEI'], 'unique': True, 'name': 'idx_v_imei'},
-            {'fields': ['dsplaca'], 'name': 'idx_v_placa'},
+            {'fields': ['dsplaca'], 'unique': True,'name': 'idx_v_placa'},
             {'fields': ['company_id', 'visible'], 'name': 'idx_v_company_visible'},
         ]
     }

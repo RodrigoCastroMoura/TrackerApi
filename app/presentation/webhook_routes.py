@@ -127,6 +127,8 @@ class StripeWebhook(Resource):
             now = datetime.now(timezone.utc)
             period_days = period_days_for_frequency(subscription.frequency, subscription.billing_cycle)
 
+            logger.info(f"Stripe webhook event: {event_type}")
+
             if event_type == 'checkout.session.completed':
                 if obj.get('mode') != 'subscription':
                     return {'message': 'Webhook recebido'}, 200
@@ -608,35 +610,7 @@ class AppleWebhook(Resource):
             return {'message': 'Erro ao processar webhook'}, 500
 
 
-def _find_pagarme_subscription(data):
-    """Localiza a Subscription local de um evento do Pagar.me: primeiro pelo
-    provider_subscription_id (id sub_... já preenchido), senão pelo
-    metadata.local_subscription_id enviado no payment link."""
-    sub_id = (
-        (data.get('subscription') or {}).get('id')
-        or (data.get('invoice') or {}).get('subscription_id')
-        or (data.get('id') if str(data.get('id', '')).startswith('sub_') else None)
-    )
-    if sub_id:
-        found = Subscription.objects(provider_subscription_id=str(sub_id), visible=True).first()
-        if found:
-            return found
 
-    metadata = data.get('metadata') or {}
-    local_id = metadata.get('local_subscription_id')
-    if not local_id:
-        # charges trazem o metadata no objeto de subscription aninhado
-        local_id = ((data.get('subscription') or {}).get('metadata') or {}).get('local_subscription_id')
-    if local_id:
-        try:
-            return Subscription.objects(id=local_id, visible=True).first()
-        except Exception:
-            return None
-    return None
-
-
-@api.route('/pagarme')
-class PagarmeWebhook(Resource):
 
     @api.doc('pagarme_webhook', description='Webhook do Pagar.me (Stone) para assinaturas e cobranças')
     def post(self):

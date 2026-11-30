@@ -67,7 +67,8 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
     period = _offset(freq, cycle, 1)
     created = _ts(sub.get('created_at'))
 
-    # Pagamentos aprovados até o fim do período consultado: (pago em, valor, início, fim)
+    # Pagamentos aprovados até o fim do período consultado: (pago em, valor, início, fim).
+    # O valor é o `amount` do próprio pagamento: ausente ou 0 conta como 0 (nunca usa o amount da assinatura).
     payments = []
     for p in (sub.get('payment_history') or []):
         if p.get('status') != 'approved':
@@ -77,7 +78,7 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
             continue
         payments.append((
             paid_at,
-            float(p.get('amount') or amount),
+            float(p.get('amount') or 0),
             _ts(p.get('period_start')) or paid_at,
             _ts(p.get('period_end')) or (paid_at + period),
         ))
@@ -86,11 +87,11 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
     if not payments and sub.get('provider_status') == 'succeeded' and sub.get('payment_date'):
         first = _ts(sub['payment_date'])
         if first is not None and first <= as_of:
-            payments.append((first, amount, first, first + period))
+            payments.append((first, 0.0, first, first + period))  # só cobre o período, não soma valor
 
     never_paid = not payments
     last_payment = max((p[0] for p in payments), default=None)
-    paid_in_month = [p[1] for p in payments if p[0] >= month_start]
+    paid_in_month = [p[1] for p in payments if p[0] >= month_start and p[1] > 0]   # só valores > 0
 
     if never_paid:
         period_start = period_end = None

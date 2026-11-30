@@ -5,6 +5,7 @@ from app.presentation.auth_routes import token_required, require_permission, req
 from app.infrastructure.geocoding_service import get_google_geocoding_service, get_photon_geocoding_service, get_database_geocoding_service
 from mongoengine.errors import DoesNotExist
 import logging
+import re
 from bson.objectid import ObjectId
 from app.infrastructure.redis_cache import vehicle_cache
 from datetime import datetime, timedelta
@@ -102,6 +103,17 @@ tracking_pagination_model = api.model('TrackingPagination', {
     'per_page': fields.Integer()
 })
 
+def formatar_endereco_aproximado(endereco: str) -> str:
+    # Substitui o número (logo após a vírgula) por "próximo ao número <N>"
+    # count=1 garante que apenas o primeiro número de imóvel encontrado seja alterado
+    endereco_formatado = re.sub(
+        r'(,\s*)(\d+)(\s*[-,]|$)', 
+        r'\1próximo ao número \2\3', 
+        endereco, 
+        count=1
+    )
+    
+    return endereco_formatado
 
 @api.route('/vehicles')
 class VehicleTrackingList(Resource):
@@ -265,6 +277,87 @@ class VehicleCurrentLocation(Resource):
         except Exception as e:
             logger.error(f"Error getting vehicle location: {str(e)}")
             return {'message': 'Erro ao buscar localização do veículo'}, 500
+
+
+@api.route('/vehicles/<imei>/location/google')
+@api.param('id', 'Vehicle identifier')
+class VehicleCurrentLocation(Resource):
+    
+    @api.doc('get_vehicle_current_location')
+    @api.marshal_with(vehicle_location_response_model)
+    @token_required
+    @require_permission('customer', 'read')
+    @require_valid_subscription
+    def get(self, current_user, imei):
+        """Retorna a localização atual de um veículo específico"""
+        try:
+            if not imei:
+                return {'message': 'IMEI do veículo não fornecido'}, 400
+
+            cached_response = vehicle_cache.get_location_response(current_user.company_id, imei)
+            if cached_response is not None:
+                return cached_response, 200
+
+            vehicle_obj = None
+            vehicle_dict = vehicle_cache.get_vehicle(imei)  # tenta cache
+
+            if not vehicle_dict:
+                # Busca no banco
+                vehicle_obj = Vehicle.objects.get(IMEI=imei, visible=True, company_id=current_user.company_id)
+
+                if not vehicle_obj:
+                    return {'message': 'Veículo não encontrado'}, 404
+                
+                # Tenta salvar no cache (se Redis estiver up)
+                vehicle_cache.set_vehicle(imei, vehicle_obj)
+
+            if vehicle_dict:
+                vehicle = vehicle_dict
+            elif vehicle_obj:
+                vehicle = vehicle_obj.to_mongo().to_dict()
+
+            tsusermanu = vehicle.get('tsusermanu')
+
+            location = None
+            if vehicle.get('latitude') and vehicle.get('longitude'):
+                lat = float(vehicle.get('latitude'))
+                lng = float(vehicle.get('longitude'))
+
+
+                geocoding = get_google_geocoding_service() if vehicle.get('velocidade',0) <= 0 else get_photon_geocoding_service()
+                address = geocoding.get_address_or_fallback(lat, lng)
+
+                location = {
+                    'lat': lat,
+                    'lng': lng,
+                    'address': formatar_endereco_aproximado(address),
+                    'speed': vehicle.get('velocidade',0),
+                    'heading': 0,
+                    'altitude': float(vehicle.get('altitude')) if vehicle.get('altitude') else 0.0,
+                    'accuracy': 10.0,
+                    'timestamp': tsusermanu
+                }
+
+            response = {
+                        'vehicle_id': str(vehicle.get('_id', 'N/A')),
+                        'plate': vehicle.get('dsplaca') or 'N/A',
+                        'type': vehicle.get('tipo'),
+                        'block': vehicle.get('bloqueado'),
+                        'ignition': vehicle.get('ignicao'),
+                        'model': vehicle.get('dsmodelo') or 'N/A',
+                        'location': location
+                    }
+
+            vehicle_cache.set_location_response(current_user.company_id, imei, response)
+            return response, 200
+            
+        except DoesNotExist:
+            return {'message': 'Veículo não encontrado'}, 404
+        except Exception as e:
+            logger.error(f"Error getting vehicle location: {str(e)}")
+            return {'message': 'Erro ao buscar localização do veículo'}, 500
+
+
 
 @api.route('/vehicles/history/<imei>')
 @api.param('imei', 'Vehicle IMEI')

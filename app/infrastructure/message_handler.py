@@ -59,7 +59,7 @@ class MessageHandler:
                 f"Você atingiu o limite de *{Config.QUANT_ACCESS_WHATSAPP}* acessos via WhatsApp. ⏳\n"
                 "Ela será renovada automaticamente no primeiro dia do próximo mês!\n\n"
                 "🚨 *PRECISA DE AJUDA URGENTE OU BLOQUEIO EMERGENCIAL?*\n"
-                f"Ligue agora para nossa Central Eletrônica 24h: *{Config.NUMBER_SERVICE}* ou acesse o aplicativo *MonitoraNet*."
+                f"Ligue agora para nossa Central Eletrônica 24h: *{Config.NUMBER_SERVICE}* ."
             )
             return
 

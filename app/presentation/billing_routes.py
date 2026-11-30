@@ -35,6 +35,14 @@ def _to_utc_naive(ts):
     return ts.tz_convert('UTC').tz_localize(None)
 
 
+def _amount(payment):
+    """`amount` do pagamento: ausente, None ou inválido conta como 0."""
+    try:
+        return float(payment.get('amount') or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _offset(frequency, cycle, n=1):
     """Duração de n períodos de cobrança (meses de calendário ou dias)."""
     amount = (frequency or 1) * n
@@ -60,6 +68,10 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
     Usa o histórico de pagamentos aprovados: cada um traz paid_at, period_start e period_end.
     "Pago até" = maior period_end entre os pagamentos aprovados até `as_of`; por isso dá pra
     conferir qualquer mês passado exatamente como estava naquela data.
+
+    Aguardando 1º pagamento: o payment_history tem exatamente 1 registro e o amount dele é 0 ou
+    ausente. Não depende do status da assinatura nem do status do pagamento. A espera dura 1 mês
+    a partir da criação da assinatura: depois disso, sem novo pagamento, vira débito.
     """
     freq = sub.get('frequency') or 1
     cycle = sub.get('billing_cycle') or 'months'
@@ -78,7 +90,7 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
             continue
         payments.append((
             paid_at,
-            float(p.get('amount') or 0),
+            _amount(p),
             _ts(p.get('period_start')) or paid_at,
             _ts(p.get('period_end')) or (paid_at + period),
         ))
@@ -88,6 +100,11 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
         first = _ts(sub['payment_date'])
         if first is not None and first <= as_of:
             payments.append((first, 0.0, first, first + period))  # só cobre o período, não soma valor
+
+    # Regra do "Aguardando 1º pagamento" (registros que já existiam em `as_of`)
+    history_then = [p for p in (sub.get('payment_history') or [])
+                    if _ts(p.get('paid_at')) is None or _ts(p.get('paid_at')) <= as_of]
+    awaiting_first = len(history_then) == 1 and _amount(history_then[0]) == 0
 
     never_paid = not payments
     last_payment = max((p[0] for p in payments), default=None)
@@ -107,6 +124,14 @@ def _analyze(sub, as_of, month_start, is_current, cancel_after):
 
     if is_canceled:
         situacao, months = 'cancelado', 0
+    elif awaiting_first:
+        wait_from = created or _ts(history_then[0].get('paid_at'))
+        if wait_from is None:
+            situacao, months = 'pendente', 0
+        else:
+            covered_until = wait_from + pd.DateOffset(months=1)      # 1 mês de espera pelo 1º pagamento
+            months = _periods_overdue(covered_until, as_of, freq, cycle)
+            situacao = 'em_debito' if months > 0 else 'pendente'
     else:
         months = _periods_overdue(covered_until, as_of, freq, cycle)
         situacao = 'em_debito' if months > 0 else ('pendente' if never_paid else 'em_dia')

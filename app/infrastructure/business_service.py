@@ -2,12 +2,24 @@ import logging
 from typing import Optional, Tuple
 from datetime import timezone, timedelta
 from config import Config
+import re
 from app.domain.models import Customer, Vehicle
 from app.infrastructure.session_manager import ChatUser, ChatVehicle, ChatSession
 from app.infrastructure.geocoding_service import get_google_geocoding_service, get_photon_geocoding_service
 from app.infrastructure.redis_cache import vehicle_cache
 logger = logging.getLogger(__name__)
 
+def formatar_endereco_aproximado(endereco: str) -> str:
+    # Substitui o número (logo após a vírgula) por "próximo ao número <N>"
+    # count=1 garante que apenas o primeiro número de imóvel encontrado seja alterado
+    endereco_formatado = re.sub(
+        r'(,\s*)(\d+)(\s*[-,]|$)', 
+        r'\1próximo ao número \2\3', 
+        endereco, 
+        count=1
+    )
+
+    return endereco_formatado
 
 class BusinessService:
 
@@ -150,7 +162,7 @@ class BusinessService:
             return {
                 "latitude": lat,
                 "longitude": lng,
-                "address": address,
+                "address": formatar_endereco_aproximado(address),
                 "speed": 0,
                 "last_update": last_update
             }

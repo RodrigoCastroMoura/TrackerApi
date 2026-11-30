@@ -428,6 +428,7 @@ class SubscriptionElements(Resource):
                 cancel_at_period_end=False,
                 canceled_at=None,
                 updated_by=None,
+                payment_mrthod='SRIPE',
             )
 
             try:

@@ -565,17 +565,17 @@ class PasswordChange(Resource):
             if len(new_password) < 6:
                 return {'message': 'A nova senha deve ter no mínimo 6 caracteres'}, 400
 
-            # Se must_change_password é True, não exige senha atual
-            must_change = current_user.must_change_password if hasattr(current_user, 'must_change_password') else False
+            # # Se must_change_password é True, não exige senha atual
+            # must_change = current_user.must_change_password if hasattr(current_user, 'must_change_password') else False
             
-            if not must_change:
-                # Usuário está trocando senha normalmente, precisa da senha atual
-                current_password = data.get('current_password')
-                if not current_password:
-                    return {'message': 'Senha atual é obrigatória'}, 400
+            # if not must_change:
+            #     # Usuário está trocando senha normalmente, precisa da senha atual
+            #     current_password = data.get('current_password')
+            #     if not current_password:
+            #         return {'message': 'Senha atual é obrigatória'}, 400
                     
-                if not current_user.check_password(current_password):
-                    return {'message': 'Senha atual incorreta'}, 401
+            #     if not current_user.check_password(current_password):
+            #         return {'message': 'Senha atual incorreta'}, 401
             
             # Trocar senha
             current_user.set_password(new_password)

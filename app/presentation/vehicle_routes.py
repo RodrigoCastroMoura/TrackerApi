@@ -428,9 +428,12 @@ class VehicleBlock(Resource):
             cached = vehicle_cache.get_vehicle_by_id(id)
 
             # Build query - filter by company (multi-tenancy)
-            query = {'id': id, 'visible': True, 'company_id': current_user.company_id}
+            query = {'id': id, 'visible': True}
             if current_user.role != 'admin':
-                query['customer_id'] = current_user.id
+                if current_user.role == 'user':
+                    query['company_id'] = current_user.company_id
+                else:
+                    query['customer_id'] = current_user.id
 
             vehicle = Vehicle.objects.get(**query)
 

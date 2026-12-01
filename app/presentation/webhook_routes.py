@@ -140,19 +140,22 @@ class StripeWebhook(Resource):
 
                 info = StripeService.get_subscription(str(stripe_sub_id)) if stripe_sub_id else None
                 next_payment_date =  (now + timedelta(days=period_days))
-                invoice_id = str(obj.get('id')) or subscription.provider_customer_id
-
-                
-
+                invoice_id = str(obj.get('id')) or subscription.provider_customer_id                
                 subscription.status = 'active'
                 subscription.provider_status = 'succeeded'
-                if not subscription.current_period_start:
-                    subscription.current_period_start = now
                 subscription.grace_period_end = next_payment_date + timedelta(days=Config.STRIPE_DAYS_TO_EXPIRE)
                 subscription.access_blocked = False
                 subscription.failure_message = None
                 subscription.canceled_at = None
-               
+                subscription.payment_history.append(SubscriptionPayment(
+                    provider_payment_id=invoice_id,
+                    amount= 0,
+                    currency=(obj.get('currency') or 'BRL').upper(),
+                    status='approved',
+                    paid_at=now,
+                    period_start=now,
+                    period_end=next_payment_date,
+                ))
                 customer.require_payment_method = False
                 customer.can_change_plan = False
                 subscription.save()
@@ -175,16 +178,24 @@ class StripeWebhook(Resource):
                             f"Subscription {subscription.id} em trial sem cartão - aguardando"
                         )
                         return {'message': 'Webhook recebido'}, 200
-
+                    
                     sub_items = ((obj.get('items') or {}).get('data') or [])
                     next_payment_date =  (now + timedelta(days=period_days))
                     subscription.status = 'active'
                     subscription.provider_status = 'succeeded'
-                    if not subscription.current_period_start:
-                        subscription.current_period_start = now
                     subscription.grace_period_end = next_payment_date + timedelta(
                         days=Config.STRIPE_DAYS_TO_EXPIRE
                     )
+                    if obj.get('default_payment_method'):
+                        subscription.payment_history.append(SubscriptionPayment(
+                            provider_payment_id=invoice_id,
+                            amount= 0,
+                            currency=(obj.get('currency') or 'BRL').upper(),
+                            status='approved',
+                            paid_at=now,
+                            period_start=now,
+                            period_end=next_payment_date,
+                    ))
                     subscription.access_blocked = False
                     customer.require_payment_method = False
                     customer.can_change_plan = False

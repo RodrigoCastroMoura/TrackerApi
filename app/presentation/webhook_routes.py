@@ -180,6 +180,7 @@ class StripeWebhook(Resource):
                         return {'message': 'Webhook recebido'}, 200
                     
                     sub_items = ((obj.get('items') or {}).get('data') or [])
+                    invoice_id = str(obj.get('id')) or subscription.provider_customer_id
                     next_payment_date =  (now + timedelta(days=period_days))
                     subscription.status = 'active'
                     subscription.provider_status = 'succeeded'

@@ -169,6 +169,13 @@ class StripeWebhook(Resource):
                 subscription.provider_customer_id = obj.get('customer') or subscription.provider_customer_id
 
                 if sub_status in ('active', 'trialing'):
+
+                    if sub_status == 'trialing' and not obj.get('default_payment_method'):
+                        logger.info(
+                            f"Subscription {subscription.id} em trial sem cartão - aguardando"
+                        )
+                        return {'message': 'Webhook recebido'}, 200
+
                     sub_items = ((obj.get('items') or {}).get('data') or [])
                     next_payment_date =  (now + timedelta(days=period_days))
                     subscription.status = 'active'
@@ -210,6 +217,13 @@ class StripeWebhook(Resource):
                 customer.save()
 
             elif event_type == 'invoice.paid':
+                
+                if (obj.get('amount_paid') or 0) == 0:
+                    logger.info(
+                        f"invoice.paid com valor zero (trial/cupom) para {subscription.id} - sem ativação"
+                    )
+                    return {'message': 'Webhook recebido'}, 200
+                
                 invoice_id = str(obj.get('id'))
                 already_registered = any(
                     p.provider_payment_id == invoice_id

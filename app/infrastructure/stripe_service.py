@@ -229,6 +229,9 @@ class StripeService:
             }
             if trial_period_days and trial_period_days > 0:
                 params['trial_period_days'] = int(trial_period_days)
+                params['trial_settings'] = {
+                    'end_behavior': {'missing_payment_method': 'cancel'}
+                }
 
             subscription = _stripe_call_with_expand(
                 stripe.Subscription.create, expand=list(_SECRET_EXPAND), **params

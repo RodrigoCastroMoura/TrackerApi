@@ -144,7 +144,6 @@ class StripeWebhook(Resource):
                 subscription.status = 'active'
                 subscription.provider_status = 'succeeded'
                 subscription.grace_period_end = next_payment_date + timedelta(days=Config.STRIPE_DAYS_TO_EXPIRE)
-                subscription.access_blocked = False
                 subscription.failure_message = None
                 subscription.canceled_at = None
                 subscription.payment_history.append(SubscriptionPayment(
@@ -197,7 +196,6 @@ class StripeWebhook(Resource):
                             period_start=now,
                             period_end=next_payment_date,
                     ))
-                    subscription.access_blocked = False
                     customer.require_payment_method = False
                     customer.can_change_plan = False
                     subscription.save()
@@ -516,7 +514,6 @@ class AppleWebhook(Resource):
                             frequency=frequency,
                             currency='BRL',
                             grace_period_end=next_payment_date + timedelta(days=grace_days),
-                            access_blocked=False,
                             failure_message=None,
                             canceled_at=None,
                             payment_url=None,
@@ -544,7 +541,6 @@ class AppleWebhook(Resource):
                     subscription.status = 'active'
                     subscription.provider_status = 'succeeded'
                     subscription.grace_period_end = next_payment_date + timedelta(days=grace_days)
-                    subscription.access_blocked = False
                     subscription.failure_message = None
                     subscription.canceled_at = None
                     _apple_register_payment(subscription, tx, now, next_payment_date)
@@ -635,11 +631,6 @@ class AppleWebhook(Resource):
             logger.error(f"Error processing Apple webhook: {str(e)}")
             return {'message': 'Erro ao processar webhook'}, 500
 
-
-
-
-    @api.doc('pagarme_webhook', description='Webhook do Pagar.me (Stone) para assinaturas e cobranças')
-    def post(self):
         """Processar notificações do Pagar.me (subscription.*, charge.*)"""
         try:
             # Auth: o Pagar.me envia as credenciais Basic Auth configuradas no dashboard.
@@ -689,7 +680,6 @@ class AppleWebhook(Resource):
                     subscription.grace_period_end = now + timedelta(
                         days=Config.PAGARME_DAYS_TO_EXPIRE
                     )
-                    subscription.access_blocked = False
                     customer.require_payment_method = False
                     customer.can_change_plan = False
                     subscription.save()

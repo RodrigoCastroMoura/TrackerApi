@@ -681,6 +681,8 @@ class LoginCustomer(Resource):
                     'require_payment_method': customer.require_payment_method,
                     'requires_password_change': not customer.password_changed,
                     'can_change_plan': can_change_plan,
+                    'fl_notification_command_enabled' : customer.fl_notification_command_enabled,
+                    'fl_notification_ignicao_enabled' : customer.fl_notification_ignicao_enabled,
                     'user': {
                         'id': str(customer.id),
                         'name': customer.name,
@@ -688,8 +690,6 @@ class LoginCustomer(Resource):
                         'role': customer.role,
                         'document': customer.document,
                         'phone': customer.phone,
-                        'fl_notification_command_enabled' : customer.fl_notification_command_enabled,
-                        'fl_notification_ignicao_enabled' : customer.fl_notification_ignicao_enabled,
                     }
                 }
 

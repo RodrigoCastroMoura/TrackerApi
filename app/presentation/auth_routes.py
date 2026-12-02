@@ -687,7 +687,9 @@ class LoginCustomer(Resource):
                         'email': customer.email,
                         'role': customer.role,
                         'document': customer.document,
-                        'phone': customer.phone
+                        'phone': customer.phone,
+                        'fl_notification_command_enabled' : customer.fl_notification_command_enabled,
+                        'fl_notification_ignicao_enabled' : customer.fl_notification_ignicao_enabled,
                     }
                 }
 

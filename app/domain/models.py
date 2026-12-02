@@ -300,6 +300,19 @@ class VehicleData(Document):
     timestamp = DateTimeField()
     location = EmbeddedDocumentField(VehicleLocation)
 
+    # --- Campos extras para relatórios/métricas -------------------------------
+    # Todos opcionais: documentos antigos continuam válidos (campo ausente = None
+    # = "desconhecido"). Nomes curtos no banco (db_field) porque o Mongo repete o
+    # nome do campo em cada documento; campos None não são gravados.
+    ignition = BooleanField(db_field='ign')       # motor ligado; None = desconhecido
+    moving = BooleanField(db_field='mov')         # movimento detectado pelo próprio rastreador
+    gps_valid = BooleanField(db_field='gv')       # False = sem fix (posição repetida da última conhecida)
+    hdop = FloatField(db_field='hdop')            # precisão do GPS informada pelo equipamento
+    satellites = IntField(db_field='sat')         # satélites em uso
+    odometer_km = FloatField(db_field='odo')      # odômetro total do equipamento (km)
+    device_time = DateTimeField(db_field='dt')    # horário UTC informado pelo equipamento/GPS
+    buffered = BooleanField(db_field='buf')       # True = dado reenviado/em buffer (só gravado quando True)
+
     meta = {
         'collection': 'vehicle_data',
         'auto_create_index': False,
@@ -311,18 +324,31 @@ class VehicleData(Document):
     }
 
     def to_dict(self):
-        
-        return{
-                'imei': self.imei,
-                'timestamp': self.timestamp.isoformat() if self.timestamp else None,
-                'location': {
-                    'longitude': self.location.longitude if self.location else None,
-                    'latitude': self.location.latitude if self.location else None,
-                    'altitude': self.location.altitude if self.location else None,
-                    'speed': self.location.speed if self.location else None,
-                    'course': self.location.course if self.location else None,
-                } if self.location else None,
+        data = {
+            'imei': self.imei,
+            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'location': {
+                'longitude': self.location.longitude if self.location else None,
+                'latitude': self.location.latitude if self.location else None,
+                'altitude': self.location.altitude if self.location else None,
+                'speed': self.location.speed if self.location else None,
+                'course': self.location.course if self.location else None,
+            } if self.location else None,
         }
+        # Extras só aparecem quando existem: documentos antigos mantêm o mesmo
+        # formato de resposta e o payload do histórico não cresce à toa.
+        extras = {
+            'ignition': self.ignition,
+            'moving': self.moving,
+            'gps_valid': self.gps_valid,
+            'hdop': self.hdop,
+            'satellites': self.satellites,
+            'odometer_km': self.odometer_km,
+            'device_time': self.device_time.isoformat() if self.device_time else None,
+            'buffered': self.buffered,
+        }
+        data.update({k: v for k, v in extras.items() if v is not None})
+        return data
         
 class Customer(BaseDocument):
     # Dados básicos

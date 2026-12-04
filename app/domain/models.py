@@ -394,6 +394,7 @@ class Customer(BaseDocument):
     #flag configuração de notificação do push
     fl_notification_ignicao_enabled = BooleanField(default=True)
     fl_notification_command_enabled = BooleanField(default=True)
+    notification_nivel_alert = IntField(default=1)
 
     meta = {
         'collection': 'customers',
@@ -448,6 +449,7 @@ class Customer(BaseDocument):
             'can_change_plan': self.can_change_plan,
             'fl_notification_ignicao_enabled': self.fl_notification_ignicao_enabled,
             'fl_notification_command_enabled': self.fl_notification_command_enabled,
+            'notification_nivel_alert' : self.notification_nivel_alert
         })
         return base_dict
 

@@ -590,6 +590,49 @@ class CustomerNotificationCommandToggle(Resource):
             return {'message': 'Erro ao atualizar notificação de comando'}, 500
 
 
+
+@api.route('/notification-settings/nivel')
+class CustomerNotificationCommandToggle(Resource):
+    toggle_model = api.model(
+        'CustomerNotificationCommandToggle', {
+            'enabled':
+            fields.Boolean(required=True, description='Escolhe o nivel do alerta quando o veiculo esta bloqueado')
+        })
+
+    @api.doc('toggle_customer_notification_nivel',
+             responses={
+                 200: 'Success',
+                 400: 'Dados inválidos',
+                 401: 'Não autenticado',
+                 404: 'Cliente não encontrado',
+                 500: 'Erro interno do servidor'
+             })
+    @api.expect(toggle_model)
+    @customer_token_required
+    def put(self, current_customer):
+        """Habilitar/desabilitar notificação push de comando (bloqueio/desbloqueio)"""
+        try:
+            data = request.get_json()
+            if not data or 'enabled' not in data:
+                return {'message': 'Campo enabled é obrigatório'}, 400
+
+            if not isinstance(data['nvel'], int):
+                return {'message': 'nivel deve ser um inteiro'}, 400
+
+            current_customer.notification_nivel_alert = data['nivel']
+            current_customer.save()
+            vehicle_cache.set_customer(str(current_customer.id), current_customer)
+
+            return {
+                'message': 'Nivel atualizada com sucesso',
+                'notification_nivel_alert': current_customer.notification_nivel_alert
+            }, 200
+
+        except Exception as e:
+            logger.error(f"Error toggling customer command notification: {str(e)}")
+            return {'message': 'Erro ao atualizar notificação de comando'}, 500
+
+
 @api.route('/search')
 class CustomerSearch(Resource):
     

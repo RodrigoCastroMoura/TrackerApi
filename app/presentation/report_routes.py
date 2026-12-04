@@ -18,6 +18,7 @@ api = Namespace('reports', description='Vehicle reports operations')
 
 MAX_DAYS_VEHICLE = 7
 MAX_DAYS_COMPANY = 31
+MAX_GEOCODE_BATCH = 60
 
 # Campos lidos do vehicle_data (nomes dos atributos do model; o Mongo usa os db_field curtos)
 _POINT_FIELDS = ('timestamp', 'location', 'ignition', 'moving', 'gps_valid', 'odometer_km')
@@ -269,3 +270,39 @@ class Geocode(Resource):
             return {'message': 'Coordenadas inválidas'}, 400
 
         return {'lat': lat, 'lng': lng, 'address': _address_for(round(lat, 4), round(lng, 4))}, 200
+
+
+@api.route('/geocode/batch')
+class GeocodeBatch(Resource):
+
+    @api.doc('geocode_batch', body=None)
+    @token_required
+    @require_permission('customer', 'read')
+    @require_valid_subscription
+    def post(self, current_user):
+        """Endereços de várias coordenadas em UMA requisição.
+
+        Corpo: {"points": [{"lat": -23.5, "lng": -46.7}, ...]} (máx. 60).
+        Resposta: {"addresses": ["Rua ...", ...]} na mesma ordem. Coordenadas
+        repetidas (arredondadas em 4 casas) são resolvidas uma vez só.
+        """
+        payload = request.get_json(silent=True) or {}
+        points = payload.get('points')
+        if not isinstance(points, list) or not points:
+            return {'message': 'points é obrigatório'}, 400
+        if len(points) > MAX_GEOCODE_BATCH:
+            return {'message': f'máximo de {MAX_GEOCODE_BATCH} pontos por requisição'}, 400
+
+        coords = []
+        for item in points:
+            try:
+                lat = float(item['lat'])
+                lng = float(item['lng'])
+            except (KeyError, TypeError, ValueError):
+                return {'message': 'cada ponto precisa de lat e lng numéricos'}, 400
+            if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+                return {'message': 'Coordenadas inválidas'}, 400
+            coords.append((round(lat, 4), round(lng, 4)))
+
+        resolved = {coord: _address_for(*coord) for coord in dict.fromkeys(coords)}
+        return {'addresses': [resolved[coord] for coord in coords]}, 200

@@ -144,6 +144,8 @@ class VehicleReport(Resource):
             response = {
                 'vehicle_id': str(vehicle.id),
                 'plate': vehicle.dsplaca or 'N/A',
+                'type': vehicle.tipo,
+                'model': vehicle.dsmodelo or None,
                 'period': {'start_date': start_date, 'end_date': end_date},
                 'summary': report['summary'],
                 'quality': report['quality'],

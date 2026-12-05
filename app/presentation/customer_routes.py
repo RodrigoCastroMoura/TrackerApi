@@ -595,8 +595,8 @@ class CustomerNotificationCommandToggle(Resource):
 class CustomerNotificationCommandToggle(Resource):
     toggle_model = api.model(
         'CustomerNotificationCommandToggle', {
-            'enabled':
-            fields.Boolean(required=True, description='Escolhe o nivel do alerta quando o veiculo esta bloqueado')
+            'nivel':
+            fields.Integer(required=True, description='Escolhe o nivel do alerta quando o veiculo esta bloqueado e a igmição on')
         })
 
     @api.doc('toggle_customer_notification_nivel',
@@ -610,16 +610,17 @@ class CustomerNotificationCommandToggle(Resource):
     @api.expect(toggle_model)
     @customer_token_required
     def put(self, current_customer):
-        """Habilitar/desabilitar notificação push de comando (bloqueio/desbloqueio)"""
+        """Define o nivel (1,2 e 3) do audio do alerta de bloqueio com a ignição on """
         try:
             data = request.get_json()
-            if not data or 'enabled' not in data:
-                return {'message': 'Campo enabled é obrigatório'}, 400
+            if not data or 'nivel' not in data:
+                return {'message': 'Campo nivel é obrigatório'}, 400
 
-            if not isinstance(data['nvel'], int):
+            if not isinstance(data['nivel'], int):
                 return {'message': 'nivel deve ser um inteiro'}, 400
 
             current_customer.notification_nivel_alert = data['nivel']
+
             current_customer.save()
             vehicle_cache.set_customer(str(current_customer.id), current_customer)
 

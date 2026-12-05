@@ -30,8 +30,8 @@ MIN_TRIP_DISTANCE_KM = 0.1
 DATA_GAP_SECONDS = 600             # buraco sem dados encerra a viagem
 MAX_REJECTED_STREAK = 3
 ODOMETER_MIN_DELTA_KM = 1.0        # odômetro tem resolução de 0,1 km: só vale em trechos maiores
-ROUTE_MIN_STEP_M = 15
-ROUTE_MAX_GAP_S = 60
+ROUTE_MIN_STEP_M = 15             # só mantém um ponto novo se andou isso desde o último mantido
+ROUTE_STOP_MIN_S = 60              # parado por mais que isso: guarda também o ponto de saída
 ROUTE_MAX_POINTS = 2500
 
 try:  # fuso do "dia" do usuário
@@ -178,14 +178,31 @@ def _is_moving(p: _P) -> bool:
 # Rota para o mapa
 # ---------------------------------------------------------------------------
 def _downsample(points: List[_P]) -> List[_P]:
+    """Reduz os pontos para o mapa e a lista de posições.
+
+    Regras (as mesmas de antes): primeiro e último ponto, ponto novo quando andou
+    pelo menos ROUTE_MIN_STEP_M desde o último mantido e ponto quando a ignição muda.
+    Mudança: parado no mesmo lugar não repete ponto a cada minuto. O trecho parado
+    vira só a chegada (já mantida) e, se durou mais que ROUTE_STOP_MIN_S, o último
+    ponto antes de sair, para a lista mostrar a hora de chegada e a de saída.
+    Isso afeta só o que é mostrado: viagens, paradas e métricas usam os pontos
+    completos e não mudam.
+    """
     if len(points) <= 2:
         return list(points)
     kept = [points[0]]
+    last_still: Optional[_P] = None   # último ponto parado ignorado desde o último mantido
     for p in points[1:-1]:
         last = kept[-1]
         moved_m = haversine_km(last.lat, last.lng, p.lat, p.lng) * 1000
-        if moved_m >= ROUTE_MIN_STEP_M or p.t - last.t >= ROUTE_MAX_GAP_S or (p.ign is not None and p.ign != last.ign):
+        ign_changed = p.ign is not None and p.ign != last.ign
+        if moved_m >= ROUTE_MIN_STEP_M or ign_changed:
+            if last_still is not None and last_still.t - last.t >= ROUTE_STOP_MIN_S:
+                kept.append(last_still)
             kept.append(p)
+            last_still = None
+        else:
+            last_still = p
     kept.append(points[-1])
     if len(kept) > ROUTE_MAX_POINTS:
         step = len(kept) / ROUTE_MAX_POINTS
